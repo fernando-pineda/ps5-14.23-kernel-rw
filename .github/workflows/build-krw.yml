@@ -1,0 +1,37 @@
+name: build-krw
+on:
+  push:
+    branches: [build-1442]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential binutils clang-18 lld-18 llvm-18 nasm yasm unzip
+      - name: Build ps5-payload-sdk from source
+        env:
+          SDK_REPO: https://github.com/ps5-payload-dev/sdk.git
+          SDK_COMMIT: dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+        run: |
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          git clone "$SDK_REPO" "$RUNNER_TEMP/sdk-src"
+          git -C "$RUNNER_TEMP/sdk-src" checkout "$SDK_COMMIT"
+          make -C "$RUNNER_TEMP/sdk-src" DESTDIR="$RUNNER_TEMP/ps5-payload-sdk" -j"$(nproc)" install
+          echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
+      - name: Build krw
+        run: |
+          "$PS5_PAYLOAD_SDK/bin/prospero-clang" -Wall -Wextra -O2 -Ipayloads/krw -o krw_raw.elf payloads/krw/krw_payload.c
+          "$PS5_PAYLOAD_SDK/bin/prospero-strip" -s krw_raw.elf -o krw.elf
+          ls -l krw.elf
+          sha256sum krw.elf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: krw-elf
+          path: krw.elf
+          if-no-files-found: error
